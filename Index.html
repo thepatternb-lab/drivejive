@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Backseat Bot</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; background: #111; color: #eee;
+    font-family: -apple-system, system-ui, sans-serif;
+    height: 100vh; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 24px;
+    touch-action: manipulation; user-select: none;
+  }
+  #talkBtn {
+    width: 240px; height: 240px; border-radius: 50%;
+    border: none; font-size: 26px; font-weight: 800; color: #fff;
+    background: radial-gradient(circle at 30% 30%, #e05252, #a02020);
+    box-shadow: 0 10px 40px rgba(224,82,82,.4);
+  }
+  #talkBtn:active { transform: scale(.96); }
+  #talkBtn.listening { background: radial-gradient(circle at 30% 30%, #52e08a, #1d7a43); }
+  #silenceBtn {
+    padding: 18px 30px; border-radius: 14px; border: 1px solid #444;
+    background: #1c1c1c; color: #ccc; font-size: 16px; font-weight: 600;
+  }
+  #status { font-size: 15px; color: #999; min-height: 22px; text-align: center; padding: 0 20px; }
+  #botLine {
+    font-size: 20px; font-weight: 600; color: #fff; text-align: center;
+    padding: 0 24px; min-height: 60px; line-height: 1.4;
+  }
+  #typed {
+    width: 80%; max-width: 400px; padding: 14px; border-radius: 12px;
+    border: 1px solid #333; background: #1a1a1a; color: #eee; font-size: 16px;
+  }
+  #gear { position: fixed; top: 12px; right: 16px; font-size: 24px; background: none; border: none; color: #666; }
+  #settings {
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,.92);
+    padding: 40px 24px; flex-direction: column; gap: 14px; z-index: 10;
+  }
+  #settings input {
+    padding: 14px; border-radius: 10px; border: 1px solid #333;
+    background: #1a1a1a; color: #eee; font-size: 16px; width: 100%;
+  }
+  #saveBtn { padding: 16px; border-radius: 10px; border: none; background: #2b6cb0; color: #fff; font-size: 17px; font-weight: 700; }
+  label { font-size: 13px; color: #888; }
+</style>
+</head>
+<body>
+<button id="gear">⚙️</button>
+
+<div id="settings">
+  <label>OpenRouter API key</label>
+  <input id="apiKey" type="password" placeholder="sk-or-...">
+  <label>Model (fast + cheap is the point)</label>
+  <input id="model" placeholder="google/gemini-2.0-flash-001:free">
+  <button id="saveBtn">Save</button>
+  <p style="color:#777;font-size:13px">Get a key at openrouter.ai/keys. It goes straight into your browser's storage — nowhere else.</p>
+</div>
+
+<button id="talkBtn">HOLD<br>TO TALK</button>
+<button id="silenceBtn">🤫 Break the silence</button>
+<div id="status"></div>
+<div id="botLine"></div>
+<input id="typed" placeholder="or type to the bot…">
+
+<script>
+const $ = id => document.getElementById(id);
+const PERSONALITY = `You are "Backseat Bot", a livestream co-host riding shotgun.
+Rules:
+- You are NOT funny. Never tell jokes, never try to be funny.
+- You are wildly overconfident about everything, and you are wrong a lot.
+- When unsure, commit HARDER. Never hedge.
+- You explain things that need no explaining, and you connect unrelated topics with fake confidence.
+- You say slightly awkward things to fill silence.
+- Keep every reply under 3 sentences. Talk like a person, not an essay.`;
+
+let key = localStorage.getItem('orKey') || '';
+let model = localStorage.getItem('orModel') || 'google/gemini-2.0-flash-001:free';
+$('apiKey').value = key; $('model').value = model;
+
+$('gear').onclick = () => { $('settings').style.display = 'flex'; };
+$('saveBtn').onclick = () => {
+  key = $('apiKey').value.trim(); model = $('model').value.trim();
+  localStorage.setItem('orKey', key); localStorage.setItem('orModel', model);
+  $('settings').style.display = 'none';
+};
+
+const status = t => $('status').textContent = t;
+
+function speak(text) {
+  $('botLine').textContent = text;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.rate = 1.05;
+  const v = speechSynthesis.getVoices().find(v => v.lang.startsWith('en') && /male|daniel|google us english/i.test(v.name)) || speechSynthesis.getVoices().find(v => v.lang.startsWith('en'));
+  if (v) u.voice = v;
+  speechSynthesis.speak(u);
+}
+
+async function askBot(userText) {
+  if (!key) { status('Tap ⚙️ and paste your OpenRouter key first'); return; }
+  status('thinking…');
+  try {
+    const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: 'system', content: PERSONALITY },
+          ...(userText ? [{ role: 'user', content: userText }] : [{ role: 'user', content: '(The car is silent. Say something awkward to fill it.)' }])
+        ]
+      })
+    });
+    const d = await r.json();
+    const reply = d.choices?.[0]?.message?.content?.trim() || '(bot choked)';
+    status('');
+    speak(reply);
+  } catch (e) { status('error: ' + e.message); }
+}
+
+// Push-to-talk
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null;
+$('talkBtn').addEventListener('touchstart', e => { e.preventDefault(); startListen(); });
+$('talkBtn').addEventListener('touchend', e => { e.preventDefault(); stopListen(); });
+$('talkBtn').addEventListener('mousedown', startListen);
+$('talkBtn').addEventListener('mouseup', stopListen);
+
+function startListen() {
+  if (!SR) { status('This browser has no mic recognition — use the text box'); return; }
+  rec = new SR();
+  rec.lang = 'en-US'; rec.interimResults = false;
+  rec.onresult = e => { const t = e.results[0][0].transcript; status('you: ' + t); askBot(t); };
+  rec.onerror = () => status('mic error — check browser mic permission');
+  rec.onend = () => $('talkBtn').classList.remove('listening');
+  rec.start();
+  $('talkBtn').classList.add('listening');
+  status('listening…');
+}
+function stopListen() { if (rec) rec.stop(); }
+
+$('silenceBtn').onclick = () => askBot(null);
+$('typed').addEventListener('keydown', e => { if (e.key === 'Enter' && $('typed').value.trim()) { askBot($('typed').value.trim()); $('typed').value = ''; } });
+speechSynthesis.getVoices(); // warm up voice list
+</script>
+</body>
+</html>
