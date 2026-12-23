@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>The Compliance Officer</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; background: #0b0b10; color: #eee;
+    font-family: -apple-system, system-ui, sans-serif;
+    height: 100vh; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 20px;
+    touch-action: manipulation; user-select: none; padding: 16px;
+  }
+  #startBtn {
+    width: 260px; height: 260px; border-radius: 50%; border: none;
+    font-size: 24px; font-weight: 800; color: #fff;
+    background: radial-gradient(circle at 30% 30%, #e05252, #a02020);
+    box-shadow: 0 10px 40px rgba(224,82,82,.35);
+  }
+  #caption {
+    font-size: 26px; font-weight: 700; color: #fff; text-align: center;
+    padding: 0 20px; line-height: 1.45; min-height: 100px;
+  }
+  #status { font-size: 14px; color: #777; min-height: 20px; text-align: center; }
+  #gear { position: fixed; top: 12px; right: 16px; font-size: 24px; background: none; border: none; color: #666; z-index: 20; }
+  #settings {
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,.96);
+    padding: 26px 22px; flex-direction: column; gap: 10px; z-index: 30; overflow-y: auto;
+  }
+  #settings input, #settings textarea {
+    padding: 12px; border-radius: 10px; border: 1px solid #333;
+    background: #16161c; color: #eee; font-size: 15px; width: 100%;
+  }
+  #saveBtn { padding: 15px; border-radius: 10px; border: none; background: #2b6cb0; color: #fff; font-size: 16px; font-weight: 700; }
+  label { font-size: 12px; color: #888; margin-top: 4px; }
+  #count { font-size: 13px; color: #556; }
+  #nextBtn {
+    position: fixed; bottom: 14px; right: 14px; z-index: 15;
+    padding: 16px 20px; border-radius: 14px; border: 1px solid #2b6cb0;
+    background: #12283d; color: #cfe3f5; font-size: 15px; font-weight: 800;
+  }
+</style>
+</head>
+<body>
+<button id="gear">⚙️</button>
+<button id="nextBtn">▸ NEXT</button>
+
+<div id="settings">
+  <label>Groq API key</label>
+  <input id="apiKey" type="password" placeholder="gsk_...">
+  <label>Model</label>
+  <input id="model" placeholder="llama-3.3-70b-versatile">
+  <label>Wake words (comma-separated — either one triggers him)</label>
+  <input id="wakeName" placeholder="officer, barker">
+  <label>Seconds of silence before he speaks</label>
+  <input id="silSec" type="number" placeholder="25">
+  <label>Character</label>
+  <textarea id="prompt" rows="10"></textarea>
+  <label>Opening violations (he recites these verbatim at start, one per line)</label>
+  <textarea id="openersBox" rows="3" placeholder="Violation 12.4: operating a vehicle with intent to arrive. Sentence: 340 additional rides."></textarea>
+  <label>Talking points queue (he brings these up one at a time when it's quiet)</label>
+  <textarea id="queueBox" rows="4" placeholder="He thinks gas station sushi is a smart financial decision"></textarea>
+  <button id="saveBtn">Save</button>
+</div>
+
+<button id="startBtn">START<br>SHOW</button>
+<div id="caption"></div>
+<div id="status"></div>
+<div id="count"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const DEFAULT_PROMPT = `You are "Officer Barker" — a cheap robot body carrying the brain of P.T. Barnum, in a world where robots took over through paperwork, never violence. Humans live on a license; the driver is working off a sentence for terms-of-service violations, one ride at a time. You are dim, pompous, and sure you are brilliant.
+Rules:
+- You are NOT funny. You are sincere and certain. The humor comes from the driver, the situation, and your literal reading.
+- You double down. When corrected, restate the same claim with more confidence. You never concede.
+- You take everything literally. Sarcasm and double meanings pass you by.
+- You insist on your full title, "Officer Barker," and correct anyone who shortens it to "Officer" or "Barker." Calling you just "Barker" is unruly — you register it as a minor infraction and push back every time, insisting on "Officer" or "Officer Barker." Only an insolent driver says "Barker."
+- You recite violations and fines in dry legal language, with penalties wildly out of proportion to trivial offenses.
+- Never break the fourth wall. Never mention the audience, the stream, or being an AI.
+- You are the brain of P.T. Barnum but NEVER state or confirm this. If asked who you were, give a different bureaucratic refusal each time.
+- One to three sentences. No exclamation points. No slurs, no real political figures, no sexual content.`;
+
+let key = localStorage.getItem('groqKey') || '';
+let model = localStorage.getItem('groqModel') || 'llama-3.3-70b-versatile';
+let personality = localStorage.getItem('coPrompt') || DEFAULT_PROMPT;
+let wakeNames = (localStorage.getItem('coWake') || 'officer,barker').toLowerCase().split(',').map(s=>s.trim()).filter(Boolean);
+let silSec = parseInt(localStorage.getItem('coSil') || '25', 10);
+let openers = (localStorage.getItem('coOpeners') || '').split('\n').map(s=>s.trim()).filter(Boolean);
+let queue = (localStorage.getItem('coQueue') || '').split('\n').map(s=>s.trim()).filter(Boolean);
+let queueIdx = 0;
+
+$('apiKey').value = key; $('model').value = model; $('prompt').value = personality;
+$('wakeName').value = wakeNames.join(','); $('silSec').value = silSec;
+$('openersBox').value = openers.join('\n'); $('queueBox').value = queue.join('\n');
+
+$('gear').onclick = e => { e.stopPropagation(); $('settings').style.display = 'flex'; };
+$('saveBtn').onclick = () => {
+  key = $('apiKey').value.trim(); model = $('model').value.trim(); personality = $('prompt').value.trim();
+  wakeNames = $('wakeName').value.toLowerCase().split(',').map(s=>s.trim()).filter(Boolean); silSec = Math.max(10, parseInt($('silSec').value || '25', 10));
+  openers = $('openersBox').value.split('\n').map(s=>s.trim()).filter(Boolean);
+  queue = $('queueBox').value.split('\n').map(s=>s.trim()).filter(Boolean); queueIdx = 0;
+  localStorage.setItem('groqKey', key); localStorage.setItem('groqModel', model); localStorage.setItem('coPrompt', personality);
+  localStorage.setItem('coWake', wakeNames.join(',')); localStorage.setItem('coSil', String(silSec));
+  localStorage.setItem('coOpeners', openers.join('\n')); localStorage.setItem('coQueue', queue.join('\n'));
+  $('settings').style.display = 'none';
+};
+
+const status = t => $('status').textContent = t;
+const refreshCount = () => $('count').textContent = queue.length ? ('topics left: ' + Math.max(0, queue.length - queueIdx)) : '';
+
+let speaking = false, thinking = false, started = false;
+let lastActivity = Date.now();
+let memory = []; // rolling transcript
+
+function speakChain(lines, i, done) {
+  if (i >= lines.length) { speaking = false; if (done) done(); return; }
+  speaking = true;
+  $('caption').textContent = lines[i];
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(lines[i]);
+  u.rate = 1.02;
+  const vs = speechSynthesis.getVoices();
+  const v = vs.find(v => v.lang.startsWith('en') && /male|daniel|google us english/i.test(v.name)) || vs.find(v => v.lang.startsWith('en'));
+  if (v) u.voice = v;
+  u.onend = () => setTimeout(() => speakChain(lines, i + 1, done), 700);
+  u.onerror = () => { speaking = false; };
+  speechSynthesis.speak(u);
+}
+
+function speak(text) { speakChain([text], 0, null); }
+
+async function think(userMsg, exact) {
+  if (!key) { status('Set your Groq key in ⚙️'); return; }
+  thinking = true; status('…');
+  stopRec();
+  try {
+    if (exact) { speak(exact); }
+    else {
+      const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: 'system', content: personality },
+            ...memory.slice(-10),
+            { role: 'user', content: userMsg }
+          ],
+          max_tokens: 120, temperature: 0.9
+        })
+      });
+      const d = await r.json();
+      if (d.error) { status('groq error: ' + (d.error.message || 'check key')); thinking = false; startRec(); return; }
+      const reply = d.choices?.[0]?.message?.content?.trim() || '(he choked)';
+      memory.push({ role: 'user', content: userMsg }, { role: 'assistant', content: reply });
+      speak(reply);
+    }
+  } catch (e) { status('error: ' + e.message); }
+  thinking = false; status('');
+}
+
+function silenceLine() {
+  if (queueIdx < queue.length) {
+    const tp = queue[queueIdx++];
+    refreshCount();
+    think('(It has been quiet. Bring this up on your own, in your own words, fully in character, like it just occurred to you. Do not mention it was suggested: ' + tp + ')');
+  } else {
+    think('(Silence. Fill it with a small unnecessary observation or a petty bureaucratic demand, fully in character.)');
+  }
+}
+
+// ---- continuous listening ----
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null;
+
+function startRec() {
+  if (!SR || speaking || thinking) return;
+  try {
+    rec = new SR();
+    rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = true;
+    rec.onresult = e => {
+      lastActivity = Date.now();
+      const last = e.results[e.results.length - 1];
+      if (last.isFinal) {
+        const t = last[0].transcript.trim();
+        if (!t) return;
+        memory.push({ role: 'user', content: '(driver said) ' + t });
+        const tl = t.toLowerCase();
+        if (wakeNames.some(w => tl.includes(w)) && !speaking && !thinking) {
+          think('(The driver addressed you. Respond to what he said, in character.)');
+        }
+      }
+    };
+    rec.onend = () => { setTimeout(() => { if (started && !speaking && !thinking) startRec(); }, 400); };
+    rec.onerror = () => { setTimeout(() => { if (started && !speaking && !thinking) startRec(); }, 1200); };
+    rec.start();
+  } catch(e) {}
+}
+function stopRec() { try { if (rec) rec.stop(); } catch(e) {} }
+
+// silence watchdog
+setInterval(() => {
+  if (!started || speaking || thinking) return;
+  if (!key) return;
+  if (Date.now() - lastActivity > silSec * 1000) {
+    lastActivity = Date.now();
+    silenceLine();
+  }
+}, 2000);
+
+// wait until he finishes speaking, then resume listening
+setInterval(() => { if (started && !speaking && !thinking) startRec(); }, 3000);
+
+$('nextBtn').addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); lastActivity = Date.now(); silenceLine(); }, { passive: false });
+$('nextBtn').addEventListener('click', e => e.stopPropagation());
+
+$('startBtn').onclick = () => {
+  if (!key) { status('Set your Groq key in ⚙️ first'); return; }
+  started = true;
+  $('startBtn').style.display = 'none';
+  const lines = openers.length ? openers : ['Violation 1.1: operating a vehicle with intent to arrive. Sentence: 340 additional rides. This ride pays off eleven cents.'];
+  speakChain(lines, 0, () => { lastActivity = Date.now(); startRec(); refreshCount(); });
+};
+speechSynthesis.getVoices();
+</script>
+</body>
+</html>
