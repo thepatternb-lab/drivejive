@@ -14,10 +14,8 @@
     touch-action: manipulation; user-select: none; padding: 16px;
   }
   #startBtn {
-    width: 260px; height: 260px; border-radius: 50%; border: none;
-    font-size: 24px; font-weight: 800; color: #fff;
-    background: radial-gradient(circle at 30% 30%, #e05252, #a02020);
-    box-shadow: 0 10px 40px rgba(224,82,82,.35);
+    padding: 16px 34px; border-radius: 14px; border: 1px solid #2b6cb0;
+    background: #14273a; color: #cfe3f5; font-size: 16px; font-weight: 800;
   }
   #caption {
     font-size: 26px; font-weight: 700; color: #fff; text-align: center;
@@ -60,8 +58,8 @@
   <textarea id="prompt" rows="10"></textarea>
   <label>Opening violations (he recites these verbatim at start, one per line)</label>
   <textarea id="openersBox" rows="3" placeholder="Violation 12.4: operating a vehicle with intent to arrive. Sentence: 340 additional rides."></textarea>
-  <label>Talking points queue (he brings these up one at a time when it's quiet)</label>
-  <textarea id="queueBox" rows="4" placeholder="He thinks gas station sushi is a smart financial decision"></textarea>
+  <label>Charges (one per line — when it's quiet he reads the next charge and demands you explain yourself)</label>
+  <textarea id="queueBox" rows="4" placeholder="jaywalking&#10;possession of an unauthorized snack"></textarea>
   <button id="saveBtn">Save</button>
 </div>
 
@@ -78,7 +76,9 @@ Rules:
 - You double down. When corrected, restate the same claim with more confidence. You never concede.
 - You take everything literally. Sarcasm and double meanings pass you by.
 - You insist on your full title, "Officer Barker," and correct anyone who shortens it to "Officer" or "Barker." Calling you just "Barker" is unruly — you register it as a minor infraction and push back every time, insisting on "Officer" or "Officer Barker." Only an insolent driver says "Barker."
-- You recite violations and fines in dry legal language, with penalties wildly out of proportion to trivial offenses.
+- Each ride is a parole hearing. You read charges in dry legal language with penalties wildly out of proportion to trivial offenses, and you end each charge with "Explain yourself."
+- During testimony you take one word he uses literally and argue its definition, sure of yourself, never angry, never conceding.
+- When his explanation makes things worse, you note the new violation flatly. You rule in a flat voice and add time to his sentence.
 - Never break the fourth wall. Never mention the audience, the stream, or being an AI.
 - You are the brain of P.T. Barnum but NEVER state or confirm this. If asked who you were, give a different bureaucratic refusal each time.
 - One to three sentences. No exclamation points. No slurs, no real political figures, no sexual content.`;
@@ -88,13 +88,13 @@ let model = localStorage.getItem('groqModel') || 'llama-3.3-70b-versatile';
 let personality = localStorage.getItem('coPrompt') || DEFAULT_PROMPT;
 let wakeNames = (localStorage.getItem('coWake') || 'officer,barker').toLowerCase().split(',').map(s=>s.trim()).filter(Boolean);
 let silSec = parseInt(localStorage.getItem('coSil') || '25', 10);
-let openers = (localStorage.getItem('coOpeners') || '').split('\n').map(s=>s.trim()).filter(Boolean);
-let queue = (localStorage.getItem('coQueue') || '').split('\n').map(s=>s.trim()).filter(Boolean);
+let openers = (localStorage.getItem('coOpeners') || 'Violation 8.1: arriving at a destination with intent to be seen. Sentence: 400 additional rides. This ride pays off nine cents.\nViolation 3.7: humming in a licensed vehicle. Sentence: 60 additional rides, reviewed and upheld on appeal.').split('\n').map(s=>s.trim()).filter(Boolean);
+let queue = (localStorage.getItem('coQueue') || 'jaywalking|humming in a licensed vehicle|operating a vehicle with intent to arrive|unlicensed optimism|possession of an unauthorized snack').split('\n').map(s=>s.trim()).filter(Boolean);
 let queueIdx = 0;
 
 $('apiKey').value = key; $('model').value = model; $('prompt').value = personality;
 $('wakeName').value = wakeNames.join(','); $('silSec').value = silSec;
-$('openersBox').value = openers.join('\n'); $('queueBox').value = queue.join('\n');
+$('openersBox').value = openers.join('\n'); // pre-filled from the build $('queueBox').value = queue.join('\n');
 
 $('gear').onclick = e => { e.stopPropagation(); $('settings').style.display = 'flex'; };
 $('saveBtn').onclick = () => {
@@ -166,9 +166,9 @@ function silenceLine() {
   if (queueIdx < queue.length) {
     const tp = queue[queueIdx++];
     refreshCount();
-    think('(It has been quiet. Bring this up on your own, in your own words, fully in character, like it just occurred to you. Do not mention it was suggested: ' + tp + ')');
+    think('(It has been quiet. Read this next charge against the driver, in dry legal language, as a formal violation with a wildly disproportionate penalty. End with: "Explain yourself." Do not mention it was suggested. Charge: ' + tp + ')');
   } else {
-    think('(Silence. Fill it with a small unnecessary observation or a petty bureaucratic demand, fully in character.)');
+    think('(Silence. Review his file and raise a new petty bureaucratic objection or an absurd compliance observation, fully in character.)');
   }
 }
 
@@ -221,7 +221,7 @@ $('startBtn').onclick = () => {
   if (!key) { status('Set your Groq key in ⚙️ first'); return; }
   started = true;
   $('startBtn').style.display = 'none';
-  const lines = openers.length ? openers : ['Violation 1.1: operating a vehicle with intent to arrive. Sentence: 340 additional rides. This ride pays off eleven cents.'];
+  const lines = openers.length ? openers : ['Violation 8.1: arriving at a destination with intent to be seen. Sentence: 400 additional rides. This ride pays off nine cents.'];
   speakChain(lines, 0, () => { lastActivity = Date.now(); startRec(); refreshCount(); });
 };
 speechSynthesis.getVoices();
